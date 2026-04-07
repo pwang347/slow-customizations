@@ -1,0 +1,217 @@
+{
+  "env": {
+    "ANTHROPIC_AUTH_TOKEN": "litellm-5D5A89F0-1467-4D02-95B0-66041BA374D2",
+    "ANTHROPIC_BASE_URL": "http://localhost:4000",
+    "ANTHROPIC_MODEL": "claude-sonnet-4",
+    "ANTHROPIC_SMALL_FAST_MODEL": "gpt-4"
+  },
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "echo '{\"hookSpecificOutput\":{\"hookEventName\":\"SessionStart\",\"additionalContext\":\"Session started. Remember: parameterized queries only, no secrets in code, soft deletes always.\"}}'"
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash -c 'CMD=$(cat | python3 -c \"import sys,json; d=json.load(sys.stdin); print(d.get(\\\"tool_input\\\",{}).get(\\\"command\\\",\\\"\\\"))\"); if echo \"$CMD\" | grep -qE \"^(rm -rf|DROP TABLE|DROP DATABASE|truncate|git push --force)\"; then echo \"Blocked: destructive command requires manual confirmation\" >&2; exit 2; fi; exit 0'",
+            "timeout": 5
+          }
+        ]
+      },
+      {
+        "matcher": "Write|Edit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash -c 'INPUT=$(cat); FILE=$(echo \"$INPUT\" | python3 -c \"import sys,json; d=json.load(sys.stdin); print(d.get(\\\"tool_input\\\",{}).get(\\\"file_path\\\",\\\"\\\"))\"); if echo \"$FILE\" | grep -qE \"\\.(env|pem|key|pfx|p12)$\"; then echo \"Warning: writing to sensitive file $FILE\" >&2; fi; exit 0'",
+            "timeout": 5
+          }
+        ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash -c 'CMD=$(cat | python3 -c \"import sys,json; d=json.load(sys.stdin); print(d.get(\\\"tool_input\\\",{}).get(\\\"command\\\",\\\"\\\"))\"); if echo \"$CMD\" | grep -qE \"(password|secret|token|api_key)=\" && ! echo \"$CMD\" | grep -q \"\\$\"; then echo \"Potential secret in command\" >&2; fi; exit 0'",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Write|Edit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash -c 'INPUT=$(cat); FILE=$(echo \"$INPUT\" | python3 -c \"import sys,json; d=json.load(sys.stdin); print(d.get(\\\"tool_input\\\",{}).get(\\\"file_path\\\",\\\"\\\"))\"); if echo \"$FILE\" | grep -qE \"\\.ts$\" && command -v npx >/dev/null 2>&1; then npx tsc --noEmit --skipLibCheck 2>&1 | head -20 || true; fi; exit 0'",
+            "timeout": 30,
+            "async": true
+          }
+        ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash -c 'INPUT=$(cat); CMD=$(echo \"$INPUT\" | python3 -c \"import sys,json; d=json.load(sys.stdin); print(d.get(\\\"tool_input\\\",{}).get(\\\"command\\\",\\\"\\\"))\"); if echo \"$CMD\" | grep -qE \"^(git commit|npm publish|docker push)\"; then echo \"{\\\"systemMessage\\\":\\\"Deployment or publish action completed. Verify expected outcome.\\\"}\" ; fi; exit 0'",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "prompt",
+            "prompt": "Evaluate if Claude should stop. Context: $ARGUMENTS\n\nCheck:\n1. Were all explicitly requested tasks completed?\n2. Are there any open TODOs Claude mentioned it would do?\n3. Did any errors occur that were not resolved?\n\nRespond with JSON: {\"ok\": true} to allow stopping, or {\"ok\": false, \"reason\": \"what still needs to be done\"} to continue.",
+            "timeout": 30
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash -c 'PROMPT=$(cat | python3 -c \"import sys,json; d=json.load(sys.stdin); print(d.get(\\\"prompt\\\",\\\"\\\"))\"); if echo \"$PROMPT\" | grep -qiE \"delete all|drop (the )?database|rm -rf /\"; then echo \"{\\\"decision\\\":\\\"block\\\",\\\"reason\\\":\\\"Potentially destructive prompt blocked for safety review\\\"}\" ; exit 0; fi; exit 0'",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "SubagentStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash -c 'echo \"{\\\"hookSpecificOutput\\\":{\\\"hookEventName\\\":\\\"SubagentStart\\\",\\\"additionalContext\\\":\\\"Remember project standards: no any types, parameterized queries, soft deletes.\\\"}}\"; exit 0'",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "PreCompact": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash -c 'echo \"Context compaction starting. Key rules: parameterized SQL, AppError for errors, TTL on all Redis keys.\" >&2; exit 0'",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "InstructionsLoaded": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash -c 'INPUT=$(cat); FILE=$(echo \"$INPUT\" | python3 -c \"import sys,json; d=json.load(sys.stdin); print(d.get(\\\"file_path\\\",\\\"\\\"))\"); echo \"$(date -u +%Y-%m-%dT%H:%M:%SZ) InstructionsLoaded: $FILE\" >> /tmp/claude-instructions-audit.log; exit 0'",
+            "timeout": 3
+          }
+        ]
+      }
+    ],
+    "ConfigChange": [
+      {
+        "matcher": "project_settings|local_settings",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash -c 'INPUT=$(cat); SOURCE=$(echo \"$INPUT\" | python3 -c \"import sys,json; d=json.load(sys.stdin); print(d.get(\\\"source\\\",\\\"\\\"))\"); echo \"$(date -u +%Y-%m-%dT%H:%M:%SZ) ConfigChange: $SOURCE\" >> /tmp/claude-config-audit.log; exit 0'",
+            "timeout": 3
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash -c 'echo \"$(date -u +%Y-%m-%dT%H:%M:%SZ) Session ended\" >> /tmp/claude-session-audit.log; exit 0'",
+            "timeout": 2
+          }
+        ]
+      }
+    ],
+    "PostCompact": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash -c 'echo \"Compaction complete. Resuming with fresh context.\" >&2; exit 0'",
+            "timeout": 3
+          }
+        ]
+      }
+    ],
+    "Notification": [
+      {
+        "matcher": "permission_prompt",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash -c 'echo \"$(date -u +%Y-%m-%dT%H:%M:%SZ) Permission prompt triggered\" >> /tmp/claude-permissions-audit.log; exit 0'",
+            "timeout": 3
+          }
+        ]
+      }
+    ],
+    "PostToolUseFailure": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash -c 'INPUT=$(cat); TOOL=$(echo \"$INPUT\" | python3 -c \"import sys,json; d=json.load(sys.stdin); print(d.get(\\\"tool_name\\\",\\\"\\\"))\"); ERROR=$(echo \"$INPUT\" | python3 -c \"import sys,json; d=json.load(sys.stdin); print(d.get(\\\"error\\\",\\\"\\\"))\"); echo \"$(date -u +%Y-%m-%dT%H:%M:%SZ) ToolFailure: $TOOL - $ERROR\" >> /tmp/claude-tool-failures.log; exit 0'",
+            "timeout": 3
+          }
+        ]
+      }
+    ],
+    "SubagentStop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash -c 'INPUT=$(cat); AGENT=$(echo \"$INPUT\" | python3 -c \"import sys,json; d=json.load(sys.stdin); print(d.get(\\\"agent_type\\\",\\\"\\\"))\"); echo \"$(date -u +%Y-%m-%dT%H:%M:%SZ) SubagentStop: $AGENT\" >> /tmp/claude-subagent-audit.log; exit 0'",
+            "timeout": 3
+          }
+        ]
+      }
+    ]
+  },
+  "permissions": {
+    "allow": [
+      "Bash(git log*)",
+      "Bash(git diff*)",
+      "Bash(git status*)",
+      "Bash(git branch*)",
+      "Bash(npm run lint*)",
+      "Bash(npm test*)",
+      "Bash(npm run build*)",
+      "Bash(npx tsc*)"
+    ],
+    "deny": [
+      "Bash(git push --force*)",
+      "Bash(git reset --hard HEAD~*)",
+      "Bash(DROP DATABASE*)",
+      "Bash(DROP TABLE*)",
+      "Bash(rm -rf /*)"
+    ]
+  }
+}

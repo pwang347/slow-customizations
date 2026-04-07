@@ -1,0 +1,22 @@
+# OpenAPI fragment for a new endpoint
+/resources:
+  post:
+    summary: Create a resource
+    tags: [resources]
+    security:
+      - bearerAuth: []
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/CreateResourceRequest'
+    responses:
+      '201':
+        description: Created
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ResourceResponse'
+      '422':
+        $ref: '#/components/responses/ValidationError'
